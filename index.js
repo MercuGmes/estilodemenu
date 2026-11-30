@@ -315,6 +315,35 @@ async function handleMessage(sock, msg) {
       return
     }
 
+    case 'aaudio':
+    case 'mp3': {
+      // Saca el audio de un video (propio o citado) y lo manda como nota de voz
+      const vid = content?.videoMessage ? msg : quotedContent?.videoMessage ? quotedMsg : null
+      if (!vid) {
+        await sock.sendMessage(jid, { text: `Responde a un video con ${PREFIX}aaudio.` }, { quoted: msg })
+        return
+      }
+      const dir = await mkdtemp(join(tmpdir(), 'aaudio-'))
+      try {
+        const input = join(dir, 'in.mp4')
+        const output = join(dir, 'out.ogg')
+        await writeFile(input, await download(vid))
+        if (!(await hasAudioStream(input))) {
+          await sock.sendMessage(jid, { text: '🔇 Ese video no tiene audio.' }, { quoted: msg })
+          return
+        }
+        await run('ffmpeg', ['-y', '-i', input, '-vn', '-t', '300', '-c:a', 'libopus', '-b:a', '48k', '-ac', '1', output])
+        await sock.sendMessage(
+          jid,
+          { audio: await readFile(output), mimetype: 'audio/ogg; codecs=opus', ptt: true },
+          { quoted: msg },
+        )
+      } finally {
+        await rm(dir, { recursive: true, force: true })
+      }
+      return
+    }
+
     case 'quitar':
       pendingSound.delete(sender)
       await sock.sendMessage(jid, { text: '🗑️ Sonido descartado.' }, { quoted: msg })
